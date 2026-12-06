@@ -15,8 +15,11 @@ RENTAL_COLUMNS = [
     "vehicle_id",
     "start_date",
     "end_date",
+    "return_date",
     "total_cost",
+    "penalty",
     "status",
+    "payment_status",
 ]
 
 
@@ -27,7 +30,11 @@ def load_json(path: Path | str) -> list[dict]:
     try:
         with file_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, list) else []
+                
+        if isinstance(data, list):
+            return data
+        else:
+            return []
     except json.JSONDecodeError:
         return []
 
@@ -54,7 +61,15 @@ def save_rentals_df(df: pd.DataFrame, path: Path | str = RENTALS_FILE) -> None:
 
 def append_rental(record: dict, path: Path | str = RENTALS_FILE) -> pd.DataFrame:
     df = load_rentals_df(path)
+    rental_id = record.get("rental_id")
+
+    if not rental_id:
+        raise ValueError("Rental ID is required.")
+
+    if rental_id in df["rental_id"].astype(str).values:
+        raise ValueError("Rental ID already exists.")
+
     new_row = pd.DataFrame([record])
-    df = new_row if df.empty else pd.concat([df, new_row], ignore_index=True)
+    df = pd.concat([df, new_row], ignore_index=True)
     save_rentals_df(df, path)
     return df
