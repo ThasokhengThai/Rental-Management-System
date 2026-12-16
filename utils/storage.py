@@ -1,75 +1,88 @@
-import json
-from pathlib import Path
-import pandas as pd
+import csv
+import os
+from models.vehicle import Car, Motorcycle
+from models.customer import Customer
+from models.rental import Rental
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
-VEHICLES_FILE = DATA_DIR / "vehicles.json"
-CUSTOMERS_FILE = DATA_DIR / "customers.json"
-RENTALS_FILE = DATA_DIR / "rentals.csv"
+class Storage:
+    def __init__(self, folder=None):
+        if folder is None:
+            folder = DATA_DIR
+        self.folder = folder
+        os.makedirs(folder, exist_ok=True)
 
-RENTAL_COLUMNS = [
-    "rental_id",
-    "customer_id",
-    "vehicle_id",
-    "start_date",
-    "end_date",
-    "return_date",
-    "total_cost",
-    "penalty",
-    "status",
-    "payment_status",
-]
+        self.vehicles_file = os.path.join(folder, "vehicles.csv")
+        self.customers_file = os.path.join(folder, "customers.csv")
+        self.rentals_file = os.path.join(folder, "rentals.csv")
 
+    def save_all(self, system):
+        temp = self.vehicles_file + ".tmp"
+        with open(temp, "w", newline="", encoding="utf-8") as f:
+            fields = ["num", "type", "brand", "model", "rent", "is_available", "extra"]
+            writer = csv.DictWriter(f, fieldnames=fields)
+            writer.writeheader()
+            for v in system.get_all_vehicles():
+                writer.writerow(v.to_dict())
+        os.replace(temp, self.vehicles_file)
 
-def load_json(path: Path | str) -> list[dict]:
-    file_path = Path(path)
-    if not file_path.exists():
-        return []
-    try:
-        with file_path.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-                
-        if isinstance(data, list):
-            return data
-        else:
-            return []
-    except json.JSONDecodeError:
-        return []
+        temp = self.customers_file + ".tmp"
+        with open(temp, "w", newline="", encoding="utf-8") as f:
+            fields = ["customer_id", "name", "phone", "id_card", "license_no"]
+            writer = csv.DictWriter(f, fieldnames=fields)
+            writer.writeheader()
+            for c in system.get_all_customers():
+                writer.writerow(c.to_dict())
+        os.replace(temp, self.customers_file)
 
+        temp = self.rentals_file + ".tmp"
+        with open(temp, "w", newline="", encoding="utf-8") as f:
+            fields = ["rental_id", "customer_id", "customer_name", "vehicle_num",
+                      "vehicle_name", "days", "late_days", "penalty_fee",
+                      "total_cost", "payment_status", "status"]
+            writer = csv.DictWriter(f, fieldnames=fields)
+            writer.writeheader()
+            for r in system.get_all_rentals():
+                writer.writerow(r.to_dict())
+        os.replace(temp, self.rentals_file)
 
-def save_json(path: Path | str, data: list[dict]) -> None:
-    file_path = Path(path)
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    with file_path.open("w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    def load_all(self, system):
+        system.vehicles = []
+        system.customers = []
+        system.rentals = []
 
+        if os.path.exists(self.vehicles_file):
+            with open(self.vehicles_file, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    available = (row["is_available"] == "True")
+                    if row["type"] == "Car":
+                        v = Car(row["num"], row["brand"], row["model"],
+                                float(row["rent"]), int(row["extra"]), available)
+                    else:
+                        v = Motorcycle(row["num"], row["brand"], row["model"],
+                                       float(row["rent"]), int(row["extra"]), available)
+                    system.add_vehicle(v)
 
-def load_rentals_df(path: Path | str = RENTALS_FILE) -> pd.DataFrame:
-    file_path = Path(path)
-    if not file_path.exists() or file_path.stat().st_size == 0:
-        return pd.DataFrame(columns=RENTAL_COLUMNS)
-    return pd.read_csv(file_path)
+        if os.path.exists(self.customers_file):
+            with open(self.customers_file, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    c = Customer(row["customer_id"], row["name"], row["phone"],
+                                 row["id_card"], row["license_no"])
+                    system.add_customer(c)
 
-
-def save_rentals_df(df: pd.DataFrame, path: Path | str = RENTALS_FILE) -> None:
-    file_path = Path(path)
-    file_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(file_path, index=False)
-
-
-def append_rental(record: dict, path: Path | str = RENTALS_FILE) -> pd.DataFrame:
-    df = load_rentals_df(path)
-    rental_id = record.get("rental_id")
-
-    if not rental_id:
-        raise ValueError("Rental ID is required.")
-
-    if rental_id in df["rental_id"].astype(str).values:
-        raise ValueError("Rental ID already exists.")
-
-    new_row = pd.DataFrame([record])
-    df = pd.concat([df, new_row], ignore_index=True)
-    save_rentals_df(df, path)
-    return df
+        if os.path.exists(self.rentals_file):
+            with open(self.rentals_file, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    customer = system.find_customer(row["customer_id"])
+                    vehicle = system.find_vehicle(row["vehicle_num"])
+                    # skip a rental whose customer or vehicle is missing from the files
+                    if customer is None or vehicle is None:
+                        continue
+                    r = Rental(row["rental_id"], customer, vehicle,
+                               int(row["days"]), row["payment_status"])
+                    r.late_days = int(row["late_days"])
+                    r.penalty_fee = float(row["penalty_fee"])
+                    r.total_cost = float(row["total_cost"])
+                    r.status = row["status"]
+                    system.rentals.append(r)
