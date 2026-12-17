@@ -1,0 +1,16 @@
+[
+  {
+    "vehicle_id": "V001",
+    "type": "Car",
+    "brand": "Toyota",
+    "daily_rate": 45.0,
+    "available": true
+  },
+  {
+    "vehicle_id": "V002",
+    "type": "Motorcycle",
+    "brand": "Honda",
+    "daily_rate": 15.0,
+    "available": true
+  }
+]

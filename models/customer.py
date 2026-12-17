@@ -28,3 +28,4 @@ class Customer:
             "id_card": self.__id_card,
             "license_no": self.__license_no,
         }
+ 

@@ -119,3 +119,4 @@ class RentalSystem:
             "total_customers": len(self.customers),
             "total_revenue": revenue,
         }
+
