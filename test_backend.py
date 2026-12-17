@@ -88,3 +88,4 @@ while running:
 
     except ValueError as e:
         print("Error:", e)
+        print("Error:", e)

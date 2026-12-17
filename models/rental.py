@@ -38,3 +38,4 @@ class Rental:
             "payment_status": self.payment_status,
             "status": self.status,
         }
+
