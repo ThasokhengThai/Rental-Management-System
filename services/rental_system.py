@@ -1,12 +1,5 @@
 from models.rental import Rental
 
-
-# RentalSystem is the "manager". It keeps three plain lists:
-#   self.vehicles  -> [Car, Motorcycle, ...]
-#   self.customers -> [Customer, ...]
-#   self.rentals   -> [Rental, ...]
-# To find something, we loop through the list and compare IDs.
-
 class RentalSystem:
     def __init__(self):
         self.vehicles = []
