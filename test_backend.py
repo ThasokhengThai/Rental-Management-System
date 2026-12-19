@@ -1,15 +1,21 @@
 from models.vehicle import Car, Motorcycle
 from models.customer import Customer
 from services.rental_system import RentalSystem
+from utils.storage import Storage
 
 system = RentalSystem()
 
-# Starter sample data
-system.add_vehicle(Car("C01", "Toyota", "Camry", 45, 5))
-system.add_vehicle(Motorcycle("M01", "Honda", "Click", 10, 125))
-system.add_customer(Customer("CU01", "Sokha", "012345678", "ID-112233", "DL-1001"))
-system.add_customer(Customer("CU02", "Dara", "098765432", "ID-445566"))
-system.add_customer(Customer("CU03", "Lucas Martin", "077889900", "P-987654"))
+# Load the saved data from the data/ folder
+storage = Storage()
+storage.load_all(system)
+
+# Starter sample data (only the very first time, when nothing is saved yet)
+if not system.get_all_vehicles() and not system.get_all_customers():
+    system.add_vehicle(Car("C01", "Toyota", "Camry", 45, 5))
+    system.add_vehicle(Motorcycle("M01", "Honda", "Click", 10, 125))
+    system.add_customer(Customer("CU01", "Sokha", "012345678", "ID-112233", "DL-1001"))
+    system.add_customer(Customer("CU02", "Dara", "098765432", "ID-445566"))
+    system.add_customer(Customer("CU03", "Lucas Martin", "077889900", "P-987654"))
 
 running = True
 while running:
@@ -86,6 +92,8 @@ while running:
         else:
             print("Invalid choice. Please enter 0 to 7.")
 
+        # Save everything to the data/ folder after every action
+        storage.save_all(system)
+
     except ValueError as e:
-        print("Error:", e)
         print("Error:", e)
