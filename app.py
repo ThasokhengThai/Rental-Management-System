@@ -1,497 +1,213 @@
-import tkinter as tk
-from tkinter import ttk, messagebox
-from tkinter import font as tkfont
-
+import streamlit as st
+import pandas as pd
 from models.vehicle import Car, Motorcycle
 from models.customer import Customer
 from services.rental_system import RentalSystem
+from utils.storage import Storage
 
-BG = "#eaf2ff"
-SIDEBAR_BG = "#f0f6ff"
-WHITE = "#ffffff"
-SHADOW = "#d5e3f7"
-BLUE = "#3f8cf0"
-DARK = "#1d3b66"
-ACCENT = "#2f6fd1"
-GREY = "#8a97ad"
-PILL_BG = "#e3ecff"
-PILL_FG = "#2f5fb3"
-READY_BG, READY_FG = "#e2f6e9", "#2e8b57"
-OUT_BG, OUT_FG = "#fde8e0", "#d2603a"
-FONT = "Segoe UI"
+# --- PAGE SETUP ---
+st.set_page_config(page_title="Rental Management System", page_icon="🚗", layout="wide")
 
+# --- INITIALIZE BACKEND & STORAGE ---
+if "storage" not in st.session_state:
+    st.session_state.storage = Storage()
+    st.session_state.system = RentalSystem()
+    try:
+        st.session_state.storage.load_all(st.session_state.system)
+    except KeyError:
+        st.session_state.system = RentalSystem()
+        st.session_state.storage.save_all(st.session_state.system)
 
-def round_rect(canvas, x1, y1, x2, y2, r, **kw):
-    # A rectangle with rounded corners, drawn as a smoothed polygon.
-    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
-    return canvas.create_polygon(pts, smooth=True, **kw)
+    if not st.session_state.system.get_all_vehicles():
+        st.session_state.system.add_vehicle(Car("C01", "Toyota", "Camry", 45.0, 5))
+        st.session_state.system.add_vehicle(Car("C02", "Tesla", "Model 3", 75.0, 5))
+        st.session_state.system.add_vehicle(Car("C03", "Jeep", "Wrangler", 85.0, 5))
+        st.session_state.system.add_vehicle(Motorcycle("M01", "Honda", "Click", 10.0, 125))
+        st.session_state.system.add_vehicle(Motorcycle("M02", "Vespa", "Primavera", 20.0, 150))
+        st.session_state.system.add_vehicle(Motorcycle("M03", "Honda", "Super Cub", 16.0, 125))
+        st.session_state.storage.save_all(st.session_state.system)
 
+    if not st.session_state.system.get_all_customers():
+        st.session_state.system.add_customer(Customer("CU01", "Sokha", "012345678", "ID-112233", "DL-1001"))
+        st.session_state.system.add_customer(Customer("CU02", "Dara", "098765432", "ID-445566", ""))
+        st.session_state.system.add_customer(Customer("CU03", "Jennie Kim", "012345999", "ID-778899", "DL-2002"))
+        st.session_state.storage.save_all(st.session_state.system)
 
-# ------------------------------------------------------------------
-# Small drawing widgets
-# ------------------------------------------------------------------
-class Banner(tk.Canvas):
-    def __init__(self, parent, title, subtitle):
-        super().__init__(parent, height=124, bg=BG, highlightthickness=0)
-        self.title, self.subtitle = title, subtitle
-        self.bind("<Configure>", self.draw)
+system = st.session_state.system
+storage = st.session_state.storage
 
-    def draw(self, event=None):
-        self.delete("all")
-        w = self.winfo_width()
-        round_rect(self, 4, 8, w - 4, 122, 28, fill=SHADOW, outline="")
-        round_rect(self, 4, 2, w - 4, 114, 28, fill=BLUE, outline="")
-        self.create_text(w / 2, 46, text=self.title, fill=WHITE, font=(FONT, 24, "bold"))
-        self.create_text(w / 2, 84, text=self.subtitle, fill="#eaf3ff", font=(FONT, 12))
+# --- SIDEBAR NAVIGATION ---
+st.sidebar.title("🚗 Rental Management System")
+st.sidebar.caption("Fleet & Booking Portal")
+menu = st.sidebar.radio("Navigation", ["Dashboard", "Fleet Management", "Rent & Return", "Customers"])
 
+# --- HEADER ---
+st.title("🚗 Vehicle Rental Management System")
+st.write("Manage cars, motorcycles, customers, and bookings easily.")
+st.divider()
 
-class MetricCard(tk.Canvas):
-    def __init__(self, parent, label):
-        super().__init__(parent, height=116, bg=BG, highlightthickness=0)
-        self.label, self.value = label, "0"
-        self.bind("<Configure>", self.draw)
+# --- 1. DASHBOARD ---
+if menu == "Dashboard":
+    stats = system.get_dashboard_stats()
+    all_vehicles = system.get_all_vehicles()
+    avail_cars = sum(1 for v in all_vehicles if v.to_dict()["type"] == "Car" and v.is_available)
+    avail_bikes = sum(1 for v in all_vehicles if v.to_dict()["type"] == "Motorcycle" and v.is_available)
 
-    def set_value(self, value):
-        self.value = str(value)
-        self.draw()
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("🚗 Available Cars", avail_cars)
+    col2.metric("🛵 Available Motorcycles", avail_bikes)
+    col3.metric("✨ Active Rentals", stats["active_rentals"])
+    col4.metric("💰 Total Revenue", f"${stats['total_revenue']:,.2f}")
 
-    def draw(self, event=None):
-        self.delete("all")
-        w = self.winfo_width()
-        round_rect(self, 4, 8, w - 4, 112, 22, fill=SHADOW, outline="")
-        round_rect(self, 4, 4, w - 4, 106, 22, fill=WHITE, outline="")
-        self.create_text(w / 2, 32, text=self.label, fill=ACCENT, font=(FONT, 12, "bold"))
-        self.create_text(w / 2, 72, text=self.value, fill=DARK, font=(FONT, 24, "bold"))
+    st.subheader("📋 Recent Rental Activity")
+    rentals_data = [r.to_dict() for r in system.get_all_rentals()]
+    if rentals_data:
+        st.dataframe(pd.DataFrame(rentals_data), use_container_width=True, hide_index=True)
+    else:
+        st.info("No rentals recorded yet. Go to Rent & Return to create your first booking.")
 
+# --- 2. FLEET MANAGEMENT ---
+elif menu == "Fleet Management":
+    st.subheader("🚘 Fleet Management")
+    with st.expander("➕ Add New Vehicle"):
+        with st.form("add_vehicle_form", clear_on_submit=True):
+            c1, c2, c3, c4, c5 = st.columns([1, 1, 1.5, 1.5, 1])
+            v_type = c1.selectbox("Type", ["Car", "Motorcycle"])
+            v_num = c2.text_input("Plate / ID", placeholder="e.g. C04")
+            v_brand = c3.text_input("Brand", placeholder="e.g. Toyota")
+            v_model = c4.text_input("Model", placeholder="e.g. Prius")
+            v_rent = c5.number_input("Daily Rent ($)", min_value=1.0, value=25.0, step=1.0)
+            v_extra = st.number_input("Seats (for Car) or Engine CC (for Motorcycle)", min_value=1, value=4, step=1)
 
-def style_tree():
-    style = ttk.Style()
-    style.theme_use("clam")
-    style.configure("Treeview", rowheight=28, font=(FONT, 10), background=WHITE,
-                    fieldbackground=WHITE, foreground=DARK, bordercolor=SHADOW)
-    style.configure("Treeview.Heading", font=(FONT, 10, "bold"), background="#f3f7ff",
-                    foreground=ACCENT, relief="flat")
-    style.map("Treeview", background=[("selected", PILL_BG)], foreground=[("selected", DARK)])
-    style.configure("Blue.TButton", font=(FONT, 10, "bold"), background=BLUE, foreground=WHITE,
-                    padding=(14, 6), borderwidth=0)
-    style.map("Blue.TButton", background=[("active", ACCENT)])
+            if st.form_submit_button("Add Vehicle", type="primary"):
+                try:
+                    if not v_num.strip() or not v_brand.strip() or not v_model.strip():
+                        st.error("Please fill in Plate/ID, Brand, and Model.")
+                    else:
+                        if v_type == "Car":
+                            new_v = Car(v_num.strip(), v_brand.strip(), v_model.strip(), float(v_rent), int(v_extra))
+                        else:
+                            new_v = Motorcycle(v_num.strip(), v_brand.strip(), v_model.strip(), float(v_rent), int(v_extra))
+                        system.add_vehicle(new_v)
+                        storage.save_all(system)
+                        st.success(f"Added {v_brand} {v_model}!")
+                        st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
 
+    f1, f2, f3 = st.columns([2, 1, 1])
+    search_query = f1.text_input("🔍 Search vehicle by brand, model, or ID...")
+    type_filter = f2.selectbox("Filter by Type", ["All", "Car", "Motorcycle"])
+    only_available = f3.checkbox("Available Only")
 
-def make_tree(parent, columns, widths, height):
-    frame = tk.Frame(parent, bg=BG)
-    tree = ttk.Treeview(frame, columns=columns, show="headings", height=height)
-    for col, width in zip(columns, widths):
-        tree.heading(col, text=col)
-        tree.column(col, width=width, anchor="w")
-    bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-    tree.configure(yscrollcommand=bar.set)
-    tree.pack(side="left", fill="both", expand=True)
-    bar.pack(side="right", fill="y")
-    return frame, tree
+    searched = system.search_vehicles(search_query)
+    filtered = []
+    for v in searched:
+        v_dict = v.to_dict()
+        if type_filter != "All" and v_dict["type"] != type_filter:
+            continue
+        if only_available and not v.is_available:
+            continue
+        filtered.append(v_dict)
 
+    cols = st.columns(3)
+    for idx, v in enumerate(filtered):
+        with cols[idx % 3]:
+            with st.container(border=True):
+                icon = "🚗" if v["type"] == "Car" else "🛵"
+                extra_label = f'{v["extra"]} Seats' if v["type"] == "Car" else f'{v["extra"]} CC'
+                st.caption(f'{v["type"]} • {extra_label}')
+                st.subheader(f'{icon} {v["brand"]} {v["model"]}')
+                st.write(f'**ID:** {v["num"]} | **Rate:** ${v["rent"]:.2f} / day')
+                if v["is_available"]:
+                    st.success("Ready to Rent")
+                else:
+                    st.error("Currently Out")
 
-def rentals_rows(rentals):
-    rows = []
-    for r in rentals:
-        d = r.to_dict()
-        rows.append((d["rental_id"], d["customer_name"], d["vehicle_num"], d["vehicle_name"],
-                     d["days"], d["late_days"], f'{d["total_cost"]:.2f}', d["status"]))
-    return rows
+# --- 3. RENT & RETURN ---
+elif menu == "Rent & Return":
+    st.subheader("🔑 Rent & Return")
+    tab1, tab2 = st.tabs(["New Rental", "Return Vehicle"])
 
+    with tab1:
+        avail_vehicles = system.get_available_vehicles()
+        all_customers = system.get_all_customers()
 
-RENTAL_COLUMNS = ("rental_id", "customer", "vehicle_id", "vehicle", "days", "late_days", "total", "status")
-RENTAL_WIDTHS = (80, 140, 90, 200, 60, 80, 90, 90)
-
-
-def title_label(parent, text):
-    return tk.Label(parent, text=text, bg=BG, fg=DARK, font=(FONT, 16, "bold"))
-
-
-def open_form(app, title, fields, on_submit):
-    # fields = [(key, label, options or None)]; on_submit(data) returns a message.
-    win = tk.Toplevel(app)
-    win.title(title)
-    win.configure(bg=BG)
-    win.transient(app)
-    win.wait_visibility()
-    win.grab_set()
-    inputs = {}
-    for i, (key, label, options) in enumerate(fields):
-        tk.Label(win, text=label, bg=BG, fg=DARK, font=(FONT, 10)).grid(
-            row=i, column=0, sticky="w", padx=(18, 8), pady=7)
-        if options:
-            widget = ttk.Combobox(win, values=options, state="readonly", width=30)
-            widget.current(0)
+        if not avail_vehicles:
+            st.warning("No vehicles are currently available.")
+        elif not all_customers:
+            st.warning("Please add a customer first in the Customers tab.")
         else:
-            widget = ttk.Entry(win, width=33)
-        widget.grid(row=i, column=1, padx=(0, 18), pady=7)
-        inputs[key] = widget
+            with st.form("rent_form"):
+                cust_options = {f'{c.name} ({c.customer_id}) - License: {"Yes" if c.has_license() else "None"}': c.customer_id for c in all_customers}
+                selected_cust_label = st.selectbox("Select Customer", list(cust_options.keys()))
+                veh_options = {f'{v.brand} {v.model} [{v.num}] (${v.to_dict()["rent"]:.2f}/day)': v for v in avail_vehicles}
+                selected_v_label = st.selectbox("Select Available Vehicle", list(veh_options.keys()))
 
-    def submit():
-        data = {k: w.get().strip() for k, w in inputs.items()}
-        try:
-            message = on_submit(data)
-        except ValueError as e:
-            messagebox.showerror("Error", str(e), parent=win)
-            return
-        win.destroy()
-        messagebox.showinfo("Done", message, parent=app)
-        app.refresh_all()
+                c1, c2 = st.columns(2)
+                days = c1.number_input("Rental Days", min_value=1, max_value=60, value=1)
+                pay_status = c2.selectbox("Payment Status", ["Paid", "Unpaid"])
 
-    ttk.Button(win, text="Save", style="Blue.TButton", command=submit).grid(
-        row=len(fields), column=0, columnspan=2, pady=(10, 18))
+                chosen_v = veh_options[selected_v_label]
+                st.info(f'Estimated Base Total: **${chosen_v.to_dict()["rent"] * days:,.2f}** (Note: Cars require a customer with a driver\'s license)')
 
 
-# ------------------------------------------------------------------
-# Pages
-# ------------------------------------------------------------------
-class DashboardPage(tk.Frame):
-    def __init__(self, parent, app):
-        super().__init__(parent, bg=BG)
-        self.app = app
-        Banner(self, "Vehicle Rental Dashboard", "Manage cars, motorbikes, customers & bookings easily").pack(
-            fill="x", pady=(0, 14))
+                if st.form_submit_button("Confirm Rental", type="primary"):
+                    try:
+                        new_rid = f"R{len(system.get_all_rentals()) + 1:03d}"
+                        cust_id = cust_options[selected_cust_label]
+                        rental = system.rent_vehicle(new_rid, cust_id, chosen_v.num, int(days), pay_status)
+                        storage.save_all(system)
+                        st.success(f"Rental {rental.rental_id} confirmed! Total Cost: ${rental.total_cost:.2f}")
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
 
-        row = tk.Frame(self, bg=BG)
-        row.pack(fill="x")
-        self.cards = {}
-        for i, key in enumerate(["Available Cars", "Available Motorcycles", "Active Rentals", "Total Revenue"]):
-            row.columnconfigure(i, weight=1, uniform="metric")
-            card = MetricCard(row, key)
-            card.grid(row=0, column=i, sticky="ew", padx=6)
-            self.cards[key] = card
+    with tab2:
+        active_list = system.get_active_rentals()
+        if not active_list:
+            st.info("No active rentals to return.")
+        else:
+            rental_options = {f'{r.rental_id} - {r.customer.name} ({r.vehicle.brand} {r.vehicle.model})': r.rental_id for r in active_list}
+            selected_r_label = st.selectbox("Select Active Rental", list(rental_options.keys()))
+            late_days = st.number_input("Late Days (0 if returned on time)", min_value=0, max_value=60, value=0)
 
-        title_label(self, "Recent Rental Activity").pack(anchor="w", pady=(22, 8))
-        frame, self.tree = make_tree(self, RENTAL_COLUMNS, RENTAL_WIDTHS, 6)
-        frame.pack(fill="both", expand=True)
+            if st.button("Mark as Returned", type="primary"):
+                try:
+                    rid = rental_options[selected_r_label]
+                    final_cost = system.return_vehicle(rid, int(late_days))
+                    storage.save_all(system)
+                    st.success(f"Vehicle returned! Final Total Cost: ${final_cost:.2f}")
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
 
-    def refresh(self):
-        system = self.app.system
-        vehicles = system.get_all_vehicles()
-        stats = system.get_dashboard_stats()
-        self.cards["Available Cars"].set_value(
-            sum(1 for v in vehicles if isinstance(v, Car) and v.is_available))
-        self.cards["Available Motorcycles"].set_value(
-            sum(1 for v in vehicles if isinstance(v, Motorcycle) and v.is_available))
-        self.cards["Active Rentals"].set_value(stats["active_rentals"])
-        self.cards["Total Revenue"].set_value(f'${stats["total_revenue"]:,.2f}')
+# --- 4. CUSTOMERS ---
+elif menu == "Customers":
+    st.subheader("👥 Customers")
+    with st.expander("➕ Add New Customer"):
+        with st.form("add_cust_form", clear_on_submit=True):
+            c1, c2 = st.columns(2)
+            c_id = c1.text_input("Customer ID", placeholder="e.g. CU04")
+            c_name = c2.text_input("Full Name", placeholder="e.g. Rose Park")
+            c3, c4, c5 = st.columns(3)
+            c_phone = c3.text_input("Phone Number", placeholder="e.g. 012345678")
+            c_id_card = c4.text_input("National ID / Passport", placeholder="e.g. ID-998877")
+            c_license = c5.text_input("Driver License (leave blank if none)", placeholder="e.g. DL-3003")
 
-        self.tree.delete(*self.tree.get_children())
-        for row in rentals_rows(list(reversed(system.get_all_rentals()))[:5]):
-            self.tree.insert("", "end", values=row)
+            if st.form_submit_button("Save Customer", type="primary"):
+                try:
+                    if not c_id.strip() or not c_name.strip():
+                        st.error("Customer ID and Full Name are required.")
+                    else:
+                        new_c = Customer(c_id.strip(), c_name.strip(), c_phone.strip(), c_id_card.strip(), c_license.strip())
+                        system.add_customer(new_c)
+                        storage.save_all(system)
+                        st.success(f"Customer {c_name} saved!")
+                        st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
 
-
-class FleetPage(tk.Frame):
-    CARD_W, CARD_H, GAP = 270, 176, 18
-
-    def __init__(self, parent, app):
-        super().__init__(parent, bg=BG)
-        self.app = app
-        Banner(self, "Fleet", "Every car and motorbike, and whether it is ready to rent").pack(fill="x", pady=(0, 12))
-
-        bar = tk.Frame(self, bg=BG)
-        bar.pack(fill="x", pady=(0, 10))
-        tk.Label(bar, text="Search vehicles", bg=BG, fg=DARK, font=(FONT, 10)).pack(side="left")
-        self.keyword = tk.StringVar()
-        self.keyword.trace_add("write", lambda *a: self.draw_cards())
-        ttk.Entry(bar, textvariable=self.keyword, width=34).pack(side="left", padx=10)
-        ttk.Button(bar, text="+ Add vehicle", style="Blue.TButton", command=self.add_vehicle).pack(side="right")
-
-        self.canvas = tk.Canvas(self, bg=BG, highlightthickness=0)
-        scroll = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.canvas.bind("<Configure>", lambda e: self.draw_cards())
-        self.canvas.bind("<Enter>", self.bind_wheel)
-        self.canvas.bind("<Leave>", self.unbind_wheel)
-
-        self.f_name = tkfont.Font(family=FONT, size=13, weight="bold")
-        self.f_small = tkfont.Font(family=FONT, size=9, weight="bold")
-
-    def bind_wheel(self, event):
-        self.canvas.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(int(-e.delta / 120), "units"))
-        self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-1, "units"))
-        self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(1, "units"))
-
-    def unbind_wheel(self, event):
-        for name in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.canvas.unbind_all(name)
-
-    def refresh(self):
-        self.draw_cards()
-
-    def pill(self, x, y, text, bg, fg):
-        width = self.f_small.measure(text) + 24
-        round_rect(self.canvas, x, y, x + width, y + 26, 13, fill=bg, outline="")
-        self.canvas.create_text(x + width / 2, y + 13, text=text, fill=fg, font=self.f_small)
-
-    def draw_cards(self):
-        c = self.canvas
-        c.delete("all")
-        vehicles = self.app.system.search_vehicles(self.keyword.get())
-        width = max(c.winfo_width(), self.CARD_W)
-        cols = max(1, (width + self.GAP) // (self.CARD_W + self.GAP))
-
-        if not vehicles:
-            c.create_text(20, 30, anchor="w", text="No vehicles match your search.", fill=GREY, font=(FONT, 11))
-
-        for i, v in enumerate(vehicles):
-            x = i % cols * (self.CARD_W + self.GAP) + 4
-            y = i // cols * (self.CARD_H + self.GAP) + 4
-            d = v.to_dict()
-            round_rect(c, x, y + 4, x + self.CARD_W, y + self.CARD_H + 4, 22, fill=SHADOW, outline="")
-            round_rect(c, x, y, x + self.CARD_W, y + self.CARD_H, 22, fill=WHITE, outline="")
-            if d["type"] == "Car":
-                tag = f'Car  ·  {d["extra"]} Seats'
-            else:
-                tag = f'Motorcycle  ·  {d["extra"]} cc'
-            self.pill(x + 18, y + 16, tag, PILL_BG, PILL_FG)
-            c.create_text(x + 18, y + 62, anchor="w", text=f"{v.brand} {v.model}", fill=ACCENT, font=self.f_name)
-            c.create_text(x + 18, y + 90, anchor="w", text=f"ID: {v.num}", fill=GREY, font=(FONT, 9))
-            c.create_text(x + 18, y + 116, anchor="w", text=f"${v.get_rent():,.2f} / day", fill=DARK, font=(FONT, 12, "bold"))
-            if v.is_available:
-                self.pill(x + 18, y + 138, "Ready to Rent", READY_BG, READY_FG)
-            else:
-                self.pill(x + 18, y + 138, "Currently Out", OUT_BG, OUT_FG)
-
-        rows = (len(vehicles) + cols - 1) // cols
-        c.configure(scrollregion=(0, 0, width, rows * (self.CARD_H + self.GAP) + 8))
-
-    def add_vehicle(self):
-        system = self.app.system
-
-        def save(d):
-            rent = float(d["rent"])
-            extra = int(d["extra"])
-            if d["type"] == "Car":
-                system.add_vehicle(Car(d["num"], d["brand"], d["model"], rent, extra))
-            else:
-                system.add_vehicle(Motorcycle(d["num"], d["brand"], d["model"], rent, extra))
-            return f'Vehicle {d["num"]} added.'
-
-        open_form(self.app, "Add vehicle", [
-            ("type", "Type", ["Car", "Motorcycle"]),
-            ("num", "Vehicle ID / Plate", None),
-            ("brand", "Brand", None),
-            ("model", "Model", None),
-            ("rent", "Daily rent ($)", None),
-            ("extra", "Seat capacity (car) or engine CC (motorcycle)", None),
-        ], save)
-
-
-class RentalsPage(tk.Frame):
-    def __init__(self, parent, app):
-        super().__init__(parent, bg=BG)
-        self.app = app
-        Banner(self, "Rentals", "Rent a vehicle, return it, and see every booking").pack(fill="x", pady=(0, 12))
-
-        forms = tk.Frame(self, bg=BG)
-        forms.pack(fill="x")
-        forms.columnconfigure(0, weight=1, uniform="f")
-        forms.columnconfigure(1, weight=1, uniform="f")
-
-        # ---- rent form ----
-        rent = tk.LabelFrame(forms, text=" Rent a vehicle ", bg=BG, fg=DARK, font=(FONT, 11, "bold"), padx=14, pady=8)
-        rent.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        self.rental_id = tk.StringVar()
-        self.field(rent, 0, "Rental ID", ttk.Entry(rent, textvariable=self.rental_id, width=30))
-        self.customer_cb = self.field(rent, 1, "Customer", ttk.Combobox(rent, state="readonly", width=28))
-        self.vehicle_cb = self.field(rent, 2, "Vehicle (available only)", ttk.Combobox(rent, state="readonly", width=28))
-        self.days = tk.StringVar(value="1")
-        self.field(rent, 3, "Number of days", ttk.Spinbox(rent, from_=1, to=365, textvariable=self.days, width=28))
-        ttk.Button(rent, text="Rent vehicle", style="Blue.TButton", command=self.rent).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(8, 2))
-
-        # ---- return form ----
-        back = tk.LabelFrame(forms, text=" Return a vehicle ", bg=BG, fg=DARK, font=(FONT, 11, "bold"), padx=14, pady=8)
-        back.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
-        self.active_cb = self.field(back, 0, "Active rental", ttk.Combobox(back, state="readonly", width=34))
-        self.late = tk.StringVar(value="0")
-        self.field(back, 1, "Late days (0 if on time)", ttk.Spinbox(back, from_=0, to=365, textvariable=self.late, width=34))
-        ttk.Button(back, text="Return vehicle", style="Blue.TButton", command=self.return_vehicle).grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(8, 2))
-
-        title_label(self, "All rentals").pack(anchor="w", pady=(16, 8))
-        frame, self.tree = make_tree(self, RENTAL_COLUMNS, RENTAL_WIDTHS, 6)
-        frame.pack(fill="both", expand=True)
-
-        self.customer_map, self.vehicle_map, self.active_map = {}, {}, {}
-
-    def field(self, parent, row, label, widget):
-        tk.Label(parent, text=label, bg=BG, fg=DARK, font=(FONT, 10)).grid(row=row, column=0, sticky="w", pady=5)
-        widget.grid(row=row, column=1, sticky="w", padx=(12, 0), pady=5)
-        return widget
-
-    def next_rental_id(self):
-        n = len(self.app.system.get_all_rentals()) + 1
-        while self.app.system.find_rental(f"R{n:03d}") is not None:
-            n += 1
-        return f"R{n:03d}"
-
-    def refresh(self):
-        system = self.app.system
-        self.rental_id.set(self.next_rental_id())
-
-        self.customer_map = {f"{c.customer_id} · {c.name}": c.customer_id for c in system.get_all_customers()}
-        self.customer_cb["values"] = list(self.customer_map)
-        self.customer_cb.set(next(iter(self.customer_map), ""))
-
-        self.vehicle_map = {f"{v.num} · {v.brand} {v.model}": v.num
-                            for v in system.get_all_vehicles() if v.is_available}
-        self.vehicle_cb["values"] = list(self.vehicle_map)
-        self.vehicle_cb.set(next(iter(self.vehicle_map), ""))
-
-        self.active_map = {f"{r.rental_id} · {r.customer.name} · {r.vehicle.brand} {r.vehicle.model}": r.rental_id
-                           for r in system.get_all_rentals() if r.status == "Active"}
-        self.active_cb["values"] = list(self.active_map)
-        self.active_cb.set(next(iter(self.active_map), ""))
-
-        self.tree.delete(*self.tree.get_children())
-        for row in rentals_rows(system.get_all_rentals()):
-            self.tree.insert("", "end", values=row)
-
-    def rent(self):
-        try:
-            rental = self.app.system.rent_vehicle(
-                self.rental_id.get().strip(),
-                self.customer_map.get(self.customer_cb.get(), ""),
-                self.vehicle_map.get(self.vehicle_cb.get(), ""),
-                int(self.days.get()))
-        except ValueError as e:
-            messagebox.showerror("Error", str(e))
-            return
-        messagebox.showinfo("Rented", f"Rented! Total cost: ${rental.total_cost:,.2f}")
-        self.app.refresh_all()
-
-    def return_vehicle(self):
-        try:
-            final_cost = self.app.system.return_vehicle(
-                self.active_map.get(self.active_cb.get(), ""), int(self.late.get()))
-        except ValueError as e:
-            messagebox.showerror("Error", str(e))
-            return
-        messagebox.showinfo("Returned", f"Returned! Final cost: ${final_cost:,.2f}")
-        self.late.set("0")
-        self.app.refresh_all()
-
-
-class CustomersPage(tk.Frame):
-    def __init__(self, parent, app):
-        super().__init__(parent, bg=BG)
-        self.app = app
-        Banner(self, "Customers", "Everyone who can rent from you").pack(fill="x", pady=(0, 12))
-
-        bar = tk.Frame(self, bg=BG)
-        bar.pack(fill="x", pady=(0, 10))
-        ttk.Button(bar, text="+ Add customer", style="Blue.TButton", command=self.add_customer).pack(side="right")
-
-        frame, self.tree = make_tree(self, ("customer_id", "name", "phone", "license_no"), (120, 220, 160, 160), 12)
-        frame.pack(fill="both", expand=True)
-
-    def refresh(self):
-        self.tree.delete(*self.tree.get_children())
-        for c in self.app.system.get_all_customers():
-            self.tree.insert("", "end", values=(c.customer_id, c.name, c.get_phone(), c.get_license_no()))
-
-    def add_customer(self):
-        system = self.app.system
-
-        def save(d):
-            system.add_customer(Customer(d["id"], d["name"], d["phone"], d["id_card"], d["license"]))
-            return f'Customer {d["name"]} added.'
-
-        open_form(self.app, "Add customer", [
-            ("id", "Customer ID", None),
-            ("name", "Full name", None),
-            ("phone", "Phone", None),
-            ("id_card", "National ID / Passport", None),
-            ("license", "Driver license (leave blank if none)", None),
-        ], save)
-
-
-# ------------------------------------------------------------------
-# Main window
-# ------------------------------------------------------------------
-class App(tk.Tk):
-    def __init__(self):
-        super().__init__()
-        self.title("BlueRide Rental UI")
-        self.geometry("1180x760")
-        self.minsize(980, 640)
-        self.configure(bg=BG)
-        style_tree()
-
-        # Loads the saved data on start, and saves after every change.
-        self.system = RentalSystem()
-        self.add_sample_data()
-
-        self.build_sidebar()
-        self.content = tk.Frame(self, bg=BG)
-        self.content.pack(side="left", fill="both", expand=True, padx=26, pady=22)
-
-        self.pages = {}
-        for name, cls in [("Dashboard", DashboardPage), ("Fleet", FleetPage),
-                          ("Rentals", RentalsPage), ("Customers", CustomersPage)]:
-            page = cls(self.content, self)
-            page.place(relx=0, rely=0, relwidth=1, relheight=1)
-            self.pages[name] = page
-        self.show("Dashboard")
-
-    def add_sample_data(self):
-        # Starter sample data, only added the very first time (when nothing is saved yet)
-        s = self.system
-        if s.get_all_vehicles() or s.get_all_customers():
-            return
-        s.add_vehicle(Car("C01", "Toyota", "Camry", 45, 5))
-        s.add_vehicle(Car("C02", "Porsche", "Taycan", 150, 4))
-        s.add_vehicle(Car("C03", "VW", "Camper Van", 95, 6))
-        s.add_vehicle(Car("C04", "Suzuki", "Jimny Sierra 4x4", 50, 4))
-        s.add_vehicle(Motorcycle("M01", "Honda", "Click", 10, 125))
-        s.add_vehicle(Motorcycle("M02", "Vespa", "Primavera Pastel", 20, 125))
-        s.add_vehicle(Motorcycle("M03", "Royal Enfield", "Classic 350", 28, 350))
-        s.add_vehicle(Motorcycle("M04", "Honda", "Super Cub C125", 16, 125))
-        s.add_vehicle(Motorcycle("M05", "Yamaha", "NMAX", 22, 155))
-        s.add_customer(Customer("CU01", "Sokha", "012345678", "ID-112233", "DL-1001"))
-        s.add_customer(Customer("CU02", "Dara", "098765432", "ID-445566"))
-        s.add_customer(Customer("CU03", "Lucas Martin", "077889900", "P-987654"))
-
-    def build_sidebar(self):
-        side = tk.Frame(self, bg=SIDEBAR_BG, width=250)
-        side.pack(side="left", fill="y")
-        side.pack_propagate(False)
-
-        card = tk.Canvas(side, width=210, height=130, bg=SIDEBAR_BG, highlightthickness=0)
-        card.pack(padx=20, pady=(28, 16))
-        round_rect(card, 3, 7, 207, 127, 24, fill=SHADOW, outline="")
-        round_rect(card, 3, 3, 207, 121, 24, fill=WHITE, outline="")
-        card.create_text(105, 34, text="☁  💙", font=(FONT, 20), fill=BLUE)
-        card.create_text(105, 72, text="BlueRide UI", font=(FONT, 15, "bold"), fill=DARK)
-        card.create_text(105, 98, text="Fleet & Booking Portal", font=(FONT, 10), fill=BLUE)
-
-        tk.Label(side, text="Navigation", bg=SIDEBAR_BG, fg=GREY, font=(FONT, 10)).pack(anchor="w", padx=26, pady=(8, 4))
-        self.nav = {}
-        for name in ["Dashboard", "Fleet", "Rentals", "Customers"]:
-            label = tk.Label(side, text=name, bg=SIDEBAR_BG, fg=DARK, font=(FONT, 12), anchor="w",
-                             padx=18, pady=8, cursor="hand2")
-            label.pack(fill="x", padx=16, pady=2)
-            label.bind("<Button-1>", lambda e, n=name: self.show(n))
-            self.nav[name] = label
-
-    def show(self, name):
-        for key, label in self.nav.items():
-            label.configure(bg=WHITE if key == name else SIDEBAR_BG,
-                            fg=ACCENT if key == name else DARK,
-                            font=(FONT, 12, "bold" if key == name else "normal"))
-        self.current = name
-        self.pages[name].refresh()
-        self.pages[name].tkraise()
-
-    def refresh_all(self):
-        for page in self.pages.values():
-            page.refresh()
-
-
-if __name__ == "__main__":
-    App().mainloop()
+    cust_data = [c.to_dict() for c in system.get_all_customers()]
+    if cust_data:
+        st.dataframe(pd.DataFrame(cust_data), use_container_width=True, hide_index=True)
