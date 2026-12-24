@@ -71,26 +71,26 @@ class Storage:
                                  row["id_card"], row["license_no"])
                     system.customers.append(c)
 
-                if os.path.exists(self.rentals_file):
-                    with open(self.rentals_file, "r", newline="", encoding="utf-8") as f:
-                        reader = csv.DictReader(f)
-                        if reader.fieldnames and "customer_id" in reader.fieldnames and "vehicle_num" in reader.fieldnames:
-                            for row in reader:
-                                if not row or not row.get("rental_id"):
-                                    continue
-                                customer = system.find_customer((row.get("customer_id") or "").strip())
-                                vehicle = system.find_vehicle((row.get("vehicle_num") or "").strip())
-                                if customer is None or vehicle is None:
-                                    continue
-                                r = Rental(
-                                    row["rental_id"].strip(),
-                                    customer,
-                                    vehicle,
-                                    int(row.get("days") or 1),
-                                    (row.get("payment_status") or "Paid").strip(),
-                                )
-                                r.late_days = int(row.get("late_days") or 0)
-                                r.penalty_fee = float(row.get("penalty_fee") or 0.0)
-                                r.total_cost = float(row.get("total_cost") or 0.0)
-                                r.status = (row.get("status") or "Active").strip()
-                                system.rentals.append(r)
+        if os.path.exists(self.rentals_file):
+            with open(self.rentals_file, "r", newline="", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames and "customer_id" in reader.fieldnames and "vehicle_num" in reader.fieldnames:
+                    for row in reader:
+                        if not row or not row.get("rental_id"):
+                            continue
+                        customer = system.find_customer((row.get("customer_id") or "").strip())
+                        vehicle = system.find_vehicle((row.get("vehicle_num") or "").strip())
+                        if customer is None or vehicle is None:
+                            continue
+                        r = Rental(
+                            row["rental_id"].strip(),
+                            customer,
+                            vehicle,
+                            int(row.get("days") or 1),
+                            (row.get("payment_status") or "Paid").strip(),
+                        )
+                        r.late_days = int(row.get("late_days") or 0)
+                        r.penalty_fee = float(row.get("penalty_fee") or 0.0)
+                        r.total_cost = float(row.get("total_cost") or 0.0)
+                        r.status = (row.get("status") or "Active").strip()
+                        system.rentals.append(r)
